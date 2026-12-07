@@ -6,10 +6,12 @@
 --   files_open     any tracked or untracked-but-not-ignored file, then edit
 --
 --   require("files")
---   rex.bind("alt+cmd+f", "files_open")
---   rex.bind("alt+cmd+d", "files_changes")
+--   rex.bind("cmd+alt+1", "files_open")
+--   rex.bind("cmd+alt+4", "files_changes")
 --
 -- Files open in a new tab with your $EDITOR, through your login shell.
+-- Diff and view tabs stay open after the pager exits, so a short diff that
+-- fits on one screen (less -F) is still there to read; close them yourself.
 
 local u = require("rawr_util")
 
@@ -24,16 +26,16 @@ local function split_nul(s)
 end
 
 local function edit(ctx, root, path)
-  return u.shell_window(ctx, "Edit " .. path, 'exec ${EDITOR:-vi} -- "$1"', { path }, root, true)
+  return u.shell_window(ctx, "Edit " .. path, 'eval "exec ${EDITOR:-vi} -- \\"\\$1\\""', { path }, root, true)
 end
 
 local function diff(ctx, root, path, staged)
   local script = staged and 'git diff --cached -- "$1"' or 'git diff -- "$1"'
-  return u.shell_window(ctx, (staged and "Staged diff " or "Diff ") .. path, script, { path }, root, true)
+  return u.shell_window(ctx, (staged and "Staged diff " or "Diff ") .. path, script, { path }, root)
 end
 
 local function page(ctx, root, path)
-  return u.shell_window(ctx, "View " .. path, 'exec ${PAGER:-less} -- "$1"', { path }, root, true)
+  return u.shell_window(ctx, "View " .. path, 'eval "exec ${PAGER:-less} -- \\"\\$1\\""', { path }, root)
 end
 
 local function what_to_do(ctx, root, path, choices, preset)
@@ -137,9 +139,16 @@ rex.action {
     local root = u.git_root(ctx)
     local out = u.run({ u.tool("git"), "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard" },
       { timeout = 10 }, "git ls-files")
+    -- Tracked files deleted from the worktree are still listed; leave them out.
+    local gone = {}
+    local deleted = u.run({ u.tool("git"), "-C", root, "ls-files", "-z", "--deleted" }, { timeout = 10 },
+      "git ls-files --deleted")
+    for _, path in ipairs(split_nul(deleted)) do
+      gone[path] = true
+    end
     local paths, items, seen = split_nul(out), {}, {}
     for _, path in ipairs(paths) do
-      if not seen[path] then
+      if not seen[path] and not gone[path] then
         seen[path] = true
         if #items < LIMIT then
           local dir, name = path:match("^(.*)/([^/]+)$")

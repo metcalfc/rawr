@@ -5,7 +5,7 @@
 -- with rex.exec and asks with rex.ui.pick.
 --
 --   require("exedev")
---   rex.bind("alt+cmd+e", "exedev_pick")
+--   rex.bind("cmd+alt+3", "exedev_pick")
 --
 -- It honours EXE_HOST and EXE_SSH_KEY, read from the Rex server's
 -- environment rather than your shell's.
@@ -42,7 +42,7 @@ local function list_vms()
   if not host:match(DESTINATION) then
     error("EXE_HOST is not a valid SSH destination")
   end
-  local argv = append(append({ SSH, "-o", "BatchMode=yes" }, ssh_options()), { host, "ls", "--json" })
+  local argv = append(append({ SSH, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new" }, ssh_options()), { host, "ls", "--json" })
   local result, err = rex.exec(argv, { timeout = 25 })
   if not result then
     error("cannot run ssh: " .. tostring(err))

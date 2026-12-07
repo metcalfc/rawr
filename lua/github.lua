@@ -4,12 +4,12 @@
 -- then pick what to do with it. Needs `gh` signed in.
 --
 --   require("github")
---   rex.bind("alt+cmd+g", "github_pick")
+--   rex.bind("cmd+alt+2", "github_pick")
 
 local u = require("rawr_util")
 
 local function gh(root, args, what)
-  local out = u.run(u.append({ u.tool("gh") }, args), { cwd = root, timeout = 15 }, what)
+  local out = u.run(u.append({ u.tool("gh") }, args), { cwd = root, timeout = 10 }, what)
   local decoded = rex.json.decode(out)
   if type(decoded) ~= "table" then
     error(what .. " returned malformed JSON")
@@ -37,11 +37,13 @@ local function act(ctx, root, item, action)
   elseif action == "checks" then
     return u.window(ctx, "Checks #" .. n, { u.tool("gh"), "pr", "checks", n, "--watch" }, root)
   elseif action == "diff" then
-    return u.shell_window(ctx, "Diff #" .. n, 'gh pr diff "$1"', { n }, root, true)
+    -- Diff and view tabs stay open after the pager exits (less -F quits at
+    -- once on a short one), so there is always something to read.
+    return u.shell_window(ctx, "Diff #" .. n, 'gh pr diff "$1"', { n }, root)
   elseif action == "view" then
     local kind = item.is_pr and "pr" or "issue"
-    return u.shell_window(ctx, "#" .. n .. " " .. item.title, 'gh "$1" view "$2" --comments | ${PAGER:-less -R}',
-      { kind, n }, root, true)
+    return u.shell_window(ctx, "#" .. n .. " " .. item.title, 'gh "$1" view "$2" --comments | eval "${PAGER:-less -R}"',
+      { kind, n }, root)
   else
     error("unknown action " .. tostring(action) .. "; use web, view, checkout, checks or diff")
   end
@@ -58,8 +60,12 @@ rex.action {
     local root = u.git_root(ctx)
     local prs = gh(root, { "pr", "list", "--limit", "200", "--json", "number,title,headRefName,author,isDraft,url" },
       "gh pr list")
-    local issues = gh(root, { "issue", "list", "--limit", "200", "--json", "number,title,author,labels,url" },
+    -- A repository with issues turned off fails this; still show its PRs.
+    local ok, issues = pcall(gh, root, { "issue", "list", "--limit", "200", "--json", "number,title,author,labels,url" },
       "gh issue list")
+    if not ok then
+      issues = {}
+    end
 
     local by_id, items = {}, {}
     for _, pr in ipairs(prs) do

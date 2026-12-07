@@ -112,13 +112,18 @@ end
 function M.git_root(ctx)
   local dir = M.pane_dir(ctx)
   local out = M.run({ M.tool("git"), "-C", dir, "rev-parse", "--show-toplevel" }, { timeout = 5 },
-    dir .. " is not in a Git repository; git")
+    "git rev-parse in " .. dir)
   return (out:gsub("%s+$", ""))
 end
 
+-- Rex labels hold 128 bytes. Cut on a UTF-8 character boundary.
 local function label(text)
   if #text > 128 then
-    text = text:sub(1, 125) .. "..."
+    local cut = 125
+    while cut > 0 and text:byte(cut + 1) and text:byte(cut + 1) >= 0x80 and text:byte(cut + 1) < 0xC0 do
+      cut = cut - 1
+    end
+    text = text:sub(1, cut) .. "..."
   end
   return text
 end
@@ -150,6 +155,8 @@ end
 
 -- Run a shell snippet in a new tab through the user's login shell, so EDITOR,
 -- PAGER and PATH come from their own setup. Extra values arrive as $1, $2...
+-- Snippets that run $EDITOR or $PAGER go through eval, because zsh does not
+-- split an unquoted variable into words, and EDITOR="code -w" is common.
 function M.shell_window(ctx, title, script, values, cwd, close)
   local shell = os.getenv("SHELL")
   if not shell or shell == "" then
@@ -158,8 +165,16 @@ function M.shell_window(ctx, title, script, values, cwd, close)
   return M.window(ctx, title, M.append({ shell, "-l", "-c", script, "rawr" }, values or {}), cwd, close)
 end
 
+local opener
 function M.open(target)
-  local opener = io.open("/usr/bin/open", "r") and "/usr/bin/open" or M.tool("xdg-open")
+  if not opener then
+    local uname = rex.exec({ "/usr/bin/uname", "-s" }, { timeout = 3 })
+    if uname and uname.ok and uname.stdout:match("^Darwin") then
+      opener = "/usr/bin/open"
+    else
+      opener = M.tool("xdg-open")
+    end
+  end
   M.run({ opener, target }, { timeout = 10 }, "open")
 end
 

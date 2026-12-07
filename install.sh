@@ -25,11 +25,14 @@ else
 fi
 mkdir -p "$dest"
 
+skipped=0
 for file in "$src"/*.lua; do
   name=$(basename "$file")
   target=$dest/$name
-  if [ -e "$target" ] && [ ! -L "$target" ] && [ "$mode" = link ]; then
-    echo "skipping $target: a file (not a link) is already there; use --copy to overwrite" >&2
+  # Replace a link, or a copy of ours (same first line); never someone's own file.
+  if [ -e "$target" ] && [ ! -L "$target" ] && [ "$(head -n 1 "$target")" != "$(head -n 1 "$file")" ]; then
+    echo "skipping $target: a different file with that name is already there" >&2
+    skipped=1
     continue
   fi
   if [ "$mode" = copy ]; then
@@ -40,6 +43,12 @@ for file in "$src"/*.lua; do
   fi
   echo "$mode $target"
 done
+
+if [ "$skipped" = 1 ]; then
+  echo >&2
+  echo "Some files were skipped, so require() would load those instead. Move them aside and run this again." >&2
+  exit 1
+fi
 
 cat <<EOF
 
